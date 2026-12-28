@@ -1,0 +1,21 @@
+{
+  "name": "minebot-android",
+  "version": "4.1.0",
+  "private": true,
+  "description": "MineBot (Minecraft bot fleet) - full Android app (Node.js runtime inside the APK)",
+  "main": "بوت_ماين_كرافت.js",
+  "scripts": {
+    "start": "node بوت_ماين_كرافت.js",
+    "sync:android": "node android/scripts/sync-node-project.mjs",
+    "build:apk": "node android/scripts/sync-node-project.mjs && cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "mineflayer": "^4.39.1",
+    "mineflayer-armor-manager": "^2.0.1",
+    "mineflayer-collectblock": "^1.6.0",
+    "mineflayer-pathfinder": "^2.4.5",
+    "socket.io": "^4.8.4",
+    "vec3": "^0.1.10"
+  }
+}

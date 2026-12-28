@@ -1,0 +1,195 @@
+{
+  "date": "2026-12-28T06:14:43.787Z",
+  "base": "http://127.0.0.1:3000",
+  "dialogs": [
+    {
+      "type": "prompt",
+      "message": "اسم البوت الجديد:"
+    },
+    {
+      "type": "prompt",
+      "message": "الاسم الجديد:"
+    },
+    {
+      "type": "confirm",
+      "message": "حذف هذا البوت من الأسطول؟"
+    }
+  ],
+  "results": [
+    {
+      "name": "load: main UI rendered",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "load: title",
+      "pass": true,
+      "detail": "أسطول بوتات ماين كرافت"
+    },
+    {
+      "name": "tabs: 7 buttons",
+      "pass": true,
+      "detail": "count=7"
+    },
+    {
+      "name": "tab overview opens",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "tab resources opens",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "tab build opens",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "tab control opens",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "tab inventory opens",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "tab chat opens",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "tab settings opens",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "fleet: add bot via + card",
+      "pass": true,
+      "detail": "1 -> 2"
+    },
+    {
+      "name": "fleet: new bot selected",
+      "pass": true,
+      "detail": "Bot_UI_Test"
+    },
+    {
+      "name": "settings: save bot config persisted",
+      "pass": true,
+      "detail": "{\"host\":\"play.example.org\",\"port\":25565,\"username\":\"Bot_UI_Test\",\"version\":\"\",\"owner\":\"Steve\",\"owners\":[]}"
+    },
+    {
+      "name": "RAM: card visible",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "RAM: limit/current values rendered",
+      "pass": true,
+      "detail": "{\"ramLimit\":\"4096 MB\",\"ramMin\":\"128 MB\",\"ramMax\":\"4096 MB\",\"ramUsed\":\"32.2 / 4096 MB\",\"ramRemain\":\"4063.8 MB\",\"ramVal\":\"4096\",\"ramState\":\"الحالة: مستقر ✅ • الاستخدام الفعلي للعملية: 199.5 MB (يشمل الو"
+    },
+    {
+      "name": "RAM: slider updates value label",
+      "pass": true,
+      "detail": "640"
+    },
+    {
+      "name": "RAM: slider updates limit card",
+      "pass": true,
+      "detail": "640 MB"
+    },
+    {
+      "name": "RAM: manual MB apply",
+      "pass": true,
+      "detail": "704 MB"
+    },
+    {
+      "name": "RAM: persisted to .minebot_ram.json",
+      "pass": true,
+      "detail": "{\"limitMb\":704,\"updatedAt\":1798438466099,\"hardOldSpaceMb\":656}"
+    },
+    {
+      "name": "RAM: above-max clamped to max",
+      "pass": true,
+      "detail": "4096 MB"
+    },
+    {
+      "name": "RAM: trim button reports action",
+      "pass": true,
+      "detail": "الحالة: مستقر ✅ • الاستخدام الفعلي للعملية: 200.9 MB (يشمل الواجهة) • GC متاح • آخر إجراء: تنظيف يدوي للذاكرة"
+    },
+    {
+      "name": "RAM: remaining shown after trim",
+      "pass": true,
+      "detail": "4069.4 MB"
+    },
+    {
+      "name": "RAM: refresh button no crash",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "fleet: rename bot",
+      "pass": true,
+      "detail": "Bot_Renamed"
+    },
+    {
+      "name": "persistence: bot survives page reload",
+      "pass": true,
+      "detail": "Bot_1 مفصول Bot_Renamed مفصول +"
+    },
+    {
+      "name": "persistence: saved host/owner restored in form",
+      "pass": true,
+      "detail": "play.example.org / Steve"
+    },
+    {
+      "name": "control: connect button present",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "control: connect attempt handled (no crash, badge shown)",
+      "pass": true,
+      "detail": "badge=مفصول"
+    },
+    {
+      "name": "resources: search & grid present",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "chat: send button present",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "inventory: panel visible",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "build: controls visible",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "fleet: delete bot via confirm",
+      "pass": true,
+      "detail": "2 -> 1"
+    },
+    {
+      "name": "no uncaught page errors",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "no console errors",
+      "pass": true,
+      "detail": ""
+    }
+  ]
+}
