@@ -1,6 +1,6 @@
 {
   "name": "minebot-android",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "private": true,
   "description": "MineBot (Minecraft bot fleet) - full Android app (Node.js runtime inside the APK)",
   "main": "بوت_ماين_كرافت.js",

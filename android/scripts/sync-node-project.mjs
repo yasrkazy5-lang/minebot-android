@@ -8,16 +8,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..');
 const dest = path.join(root, 'android', 'app', 'src', 'main', 'assets', 'nodejs-project');
 
-// ملفات/مجلدات لا يحتاجها التطبيق (بيانات Bedrock ضخمة وغير مستخدمة في Java Edition)
-const SKIP_DIRS = [
-  path.join('node_modules', 'minecraft-data', 'minecraft-data', 'data', 'bedrock'),
-  path.join('node_modules', 'minecraft-data', 'minecraft-data', 'data', 'bedrock'),
-];
+// بيانات Bedrock الضخمة (404MB) غير مستخدمة في Java Edition، لكن مكتبة minecraft-data
+// تطلب عند التحميل ملفات bedrock/common الصغيرة (features/versions/protocolVersions/legacy)،
+// لذلك نُبقي مجلد common فقط ونتجاهل بقية مجلد bedrock.
+const BEDROCK_DATA = path.join('node_modules', 'minecraft-data', 'minecraft-data', 'data', 'bedrock');
+const BEDROCK_COMMON = path.join(BEDROCK_DATA, 'common');
 const SKIP_NAMES = new Set(['.git', '.github', 'android', 'assets', 'snapshots', '.npm', 'docs', 'test', 'tests', '__tests__', '.cache']);
 
 function shouldSkip(rel) {
   const norm = rel.split(path.sep).join(path.sep);
-  for (const s of SKIP_DIRS) if (norm === s || norm.startsWith(s + path.sep)) return true;
+  if (norm === BEDROCK_DATA) return false; // ندخل المجلد للوصول إلى common
+  if (norm.startsWith(BEDROCK_DATA + path.sep)) {
+    return !(norm === BEDROCK_COMMON || norm.startsWith(BEDROCK_COMMON + path.sep));
+  }
   return false;
 }
 
