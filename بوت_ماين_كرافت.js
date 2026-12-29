@@ -2864,7 +2864,11 @@ function pumpStart() {
   if (startBusy || !startQueue.length) return;
   startBusy = true;
   const c = startQueue.shift();
-  if (c && fleet.has(c.id) && !c.manualStop && !c.bot) startBot(c);
+  if (c && fleet.has(c.id) && !c.manualStop) {
+    // نسخة قديمة عالقة (ليست متصلة) لا يجب أن تمنع إعادة الاتصال
+    if (c.bot && c.status !== 'connected') discardBot(c);
+    if (!c.bot) startBot(c);
+  }
   setTimeout(() => { startBusy = false; pumpStart(); }, 2500);
 }
 
@@ -3782,8 +3786,12 @@ io.on('connection', (socket) => {
   socket.on('connectBot', (id) => {
     const c = getBot(id);
     if (!c) return;
+    // إذا كان متصلاً بالفعل لا نقطع الاتصال ولا نغيّر الحالة
+    if (c.bot && c.status === 'connected' && c.bot.entity) { logC(c, 'sys', 'البوت متصل بالفعل'); return; }
     c.attempts = 0;
     c.manualStop = false;
+    if (c.reconnectTimer) { clearTimeout(c.reconnectTimer); c.reconnectTimer = null; }
+    if (c.bot) discardBot(c);
     setStatus(c, 'connecting');
     queueStart(c); // الاتصال عبر قائمة انتظار حتى لا تضغط البوتات السيرفر
   });

@@ -23,7 +23,7 @@
 
 ## التثبيت
 
-1. نزّل ملف `MineBot-v4.1.1.apk` من صفحة [Releases](https://github.com/yasrkazy5-lang/minebot-android/releases/latest).
+1. نزّل ملف `MineBot-v4.1.2.apk` من صفحة [Releases](https://github.com/yasrkazy5-lang/minebot-android/releases/latest).
 2. فعّل «تثبيت من مصادر غير معروفة» إن طلب Android ذلك، ثم ثبّت التطبيق.
 3. افتح التطبيق؛ يظهر شعار القطة ثم تظهر الواجهة الأصلية مباشرة (أول تشغيل يستغرق ثوانٍ لتجهيز الملفات).
 
