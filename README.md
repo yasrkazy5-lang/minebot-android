@@ -61,3 +61,8 @@ node tests/socket_test.mjs   # اختبار السيرفر REST/Socket.IO وقس
 ## ملاحظة عن الذاكرة (RAM)
 
 يتحكم Android في الذاكرة النهائية لكل التطبيقات. التطبيق يفرض حداً صلباً على كومة V8 عند تشغيل Node (`--max-old-space-size`) + حاجزاً آمناً فورياً (تنظيف كاشات وGC وإيقاف المهام الثقيلة وفصل البوت عند الضرورة). التفاصيل في [docs/RAM.md](docs/RAM.md).
+
+## سيرفر Aternos التجريبي
+
+- السيرفر: `minebotfleet2026.aternos.me:12493` — Paper 1.21.11 مع **ViaVersion** (يقبل عملاء أحدث حتى 26.4) وخيار Cracked.
+- يظهر `MineBot1` في قائمة اللاعبين، ويمكن الدخول من Starling Launcher (26.3) بحساب offline.
