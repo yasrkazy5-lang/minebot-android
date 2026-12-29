@@ -98,7 +98,8 @@
 ## 7) GitHub Actions
 
 - workflow: `.github/workflows/android.yml` — يبني APK موقّعاً على `ubuntu-latest` (JDK 21 + Android SDK 36 + Node 24) ويرفعه كـ Artifact، وينشئ Release عند دفع وسم `v*`.
-- نتيجة آخر تشغيل: **نجح (success)** — انظر https://github.com/yasrkazy5-lang/minebot-android/actions (التشغيل الخاص بالوسم `v4.1.0`).
+- نتيجة آخر تشغيل: **نجح (success)** — التشغيل `52426907040` للوسم `v4.1.1` والتشغيل `52426905165` للفرع `main` (https://github.com/yasrkazy5-lang/minebot-android/actions).
+- Release `v4.1.1`: https://github.com/yasrkazy5-lang/minebot-android/releases/tag/v4.1.1 — ملف `MineBot-v4.1.1.apk` (99,181,131 بايت، SHA-256 `104cb87283291a062b96f9e81fcfc242129ee5f3c14c7d1101eccaa6ff813980`) وهو نفس الملف المُختبر على المحاكي.
 
 ## 8) حدود ومشاكل لم تُحل
 
