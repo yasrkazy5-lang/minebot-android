@@ -10,8 +10,8 @@ export default async function (h) {
   if (process.env.SKIP_PREP !== '1') {
     await h.qcmd('/gamemode creative Tester9');
     await h.sleep(400);
-    await h.qcmd('/fill -10 100 -10 10 100 10 stone', 600);
-    await h.qcmd('/fill -10 101 -10 10 113 10 air', 600);
+    await h.qcmd('/fill ' + (X - 6) + ' ' + Y + ' ' + (Z - 6) + ' ' + (X + 12) + ' ' + Y + ' ' + (Z + 12) + ' stone', 600);
+    await h.qcmd('/fill ' + (X - 6) + ' ' + (Y + 1) + ' ' + (Z - 6) + ' ' + (X + 12) + ' ' + (Y + 12) + ' ' + (Z + 12) + ' air', 600);
     await h.qcmd('/tp Tester9 ' + (X + 3) + ' ' + (Y + 1) + ' ' + (Z - 5) + ' 0 0', 600);
     await h.qcmd('/gamemode survival Tester9', 400);
     await h.qcmd('/effect give Tester9 resistance 9999 10 true', 300);

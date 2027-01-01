@@ -1714,6 +1714,8 @@ async function digToward(c, my, target, n) {
 async function unstick(c, my, attempt, target) {
   const b = c.bot;
   if (!b || !b.entity) return;
+  // أثناء بناء المخطط لا نحفر: الحفر يخرب البناء ويستهلك المواد
+  if (c.lite && c.lite.building) { try { b.pathfinder.setGoal(null); } catch (_) { /* تجاهل */ } return; }
   logC(c, 'sys', 'تعليق: محاولة فك رقم ' + (attempt + 1));
   try { b.pathfinder.setGoal(null); } catch (_) { /* تجاهل */ }
   clearControls(b);
@@ -3517,6 +3519,9 @@ const AXIS_FACES = { x: [[1, 0, 0], [-1, 0, 0]], y: [[0, 1, 0], [0, -1, 0]], z: 
 // بلوكات اتجاهها عكس اتجاه نظر اللاعب عند وضعها
 const INVERT_FACING = /^(observer|piston|sticky_piston|dispenser|dropper|chest|trapped_chest|ender_chest|furnace|blast_furnace|smoker|repeater|comparator|loom|stonecutter|grindstone|.*glazed_terracotta|.*_trapdoor)$/;
 const OPP_DIR = { north: 'south', south: 'north', east: 'west', west: 'east', up: 'down', down: 'up' };
+// بلوكات لا تصلح للارتكاز عليها: الضغط عليها يفتحها/يغلقها أو يرفض السيرفر الوضع عليها
+const NON_REF = /(_trapdoor|_door|_fence_gate|_button|_pressure_plate|_sign|_banner|lever)$/;
+function isRefSupport(bl) { return !!bl && isSolid(bl) && !NON_REF.test(bl.name); }
 
 function blockProps(bl) {
   try { if (bl && typeof bl.getProperties === 'function') return bl.getProperties() || {}; } catch (_) { /* تجاهل */ }
@@ -3527,10 +3532,11 @@ function blockProps(bl) {
 function propsMatch(bl, want) {
   if (!want) return true;
   const have = blockProps(bl);
-  for (const k of ['facing', 'axis', 'half', 'type']) {
+  for (const k of ['facing', 'axis', 'half', 'type', 'open']) {
     if (want[k] === undefined || have[k] === undefined) continue;
     if (k === 'half' && !/_stairs$|_trapdoor$/.test(bl.name)) continue;
     if (k === 'type' && !/_slab$/.test(bl.name)) continue;
+    if (k === 'open' && !/_trapdoor$|_fence_gate$|_door$/.test(bl.name)) continue;
     if (String(have[k]) !== String(want[k])) return false;
   }
   return true;
@@ -3556,9 +3562,30 @@ function lookFor(want, invert, flip) {
 async function gotoNear(c, my, target) {
   const b = c.bot;
   if (b.entity.position.distanceTo(target) > 4.5) {
-    await goToSmart(c, my, new goals.GoalNear(target.x, target.y, target.z, 4), 15000, { target: target });
+    await goTo(c, my, new goals.GoalNear(target.x, target.y, target.z, 4), 7000, { target: target });
   }
   return c.token === my && !!c.bot;
+}
+
+// مكان وقوف آمن خارج حدود المخطط، في متناول الهدف من الأرض
+function outsideStandFor(b, target, B, baseY) {
+  if (!B) return null;
+  const tc = target.offset(0.5, 0.5, 0.5);
+  const ey = baseY + 1.62;
+  let best = null;
+  for (const dx of [2, 3, -2, -3, 0]) for (const dz of [2, 3, -2, -3, 0]) {
+    if (dx === 0 && dz === 0) continue;
+    const x = Math.floor(tc.x) + dx, z = Math.floor(tc.z) + dz;
+    if (x >= B.minX && x <= B.maxX && z >= B.minZ && z <= B.maxZ) continue;
+    const d = Math.hypot(x + 0.5 - tc.x, ey - tc.y, z + 0.5 - tc.z);
+    if (d > 4.45) continue;
+    const feet = b.blockAt(new Vec3(x, baseY, z));
+    const head = b.blockAt(new Vec3(x, baseY + 1, z));
+    const below = b.blockAt(new Vec3(x, baseY - 1, z));
+    if (!feet || isSolid(feet) || !head || isSolid(head) || !below || !isSolid(below)) continue;
+    if (!best || d < best.d) best = { x: x + 0.5, y: baseY, z: z + 0.5, d: d };
+  }
+  return best;
 }
 
 // يرجع: ok | wrong (اتجاه غير مطابق) | noref (لا يوجد بلوك مجاور للارتكاز) | nomat | skip | fail
@@ -3573,14 +3600,31 @@ function standSpotFor(b, target, want, invert) {
   const lx = invert ? -f[0] : f[0], lz = invert ? -f[2] : f[2];
   for (const dist of [2.2, 1.7, 2.8]) {
     const sx = Math.floor(target.x + 0.5 - lx * dist), sz = Math.floor(target.z + 0.5 - lz * dist);
-    const feet = b.blockAt(new Vec3(sx, target.y, sz));
-    const head = b.blockAt(new Vec3(sx, target.y + 1, sz));
-    const below = b.blockAt(new Vec3(sx, target.y - 1, sz));
-    if (feet && !isSolid(feet) && head && !isSolid(head) && below && isSolid(below)) {
-      return { x: sx + 0.5, y: target.y, z: sz + 0.5 };
+    // نجرب الوقوف بمستوى الهدف، ثم على مستوى أخفض (الأرضية الخارجية)
+    for (const dy of [0, -1, -2, 1]) {
+      const fy = target.y + dy;
+      const feet = b.blockAt(new Vec3(sx, fy, sz));
+      const head = b.blockAt(new Vec3(sx, fy + 1, sz));
+      const below = b.blockAt(new Vec3(sx, fy - 1, sz));
+      if (feet && !isSolid(feet) && head && !isSolid(head) && below && isSolid(below)) {
+        return { x: sx + 0.5, y: fy, z: sz + 0.5 };
+      }
     }
   }
   return null;
+}
+
+// المشي قرب مكان البلوك لالتقاط القطرة (المواد المسترجعة بعد الحفر)
+async function pickupDrop(c, my, target) {
+  const b = c.bot;
+  if (!b || !b.entity || c.token !== my) return;
+  await sleep(250);
+  try {
+    if (new Vec3(b.entity.position.x, b.entity.position.y, b.entity.position.z).distanceTo(target) > 1.6) {
+      await goTo(c, my, new goals.GoalNear(target.x, target.y, target.z, 1.3), 3500, { target: target, stuckMs: 2500 });
+    }
+    await sleep(250);
+  } catch (_) { /* تجاهل */ }
 }
 
 async function placeOriented(c, my, target, e) {
@@ -3593,20 +3637,9 @@ async function placeOriented(c, my, target, e) {
   const invert = INVERT_FACING.test(e.name);
   const axisFaces = want.axis !== undefined && AXIS_FACES[want.axis] ? AXIS_FACES[want.axis] : null;
   const half = (want.half === 'top' || want.type === 'top') ? 'top' : ((want.half === 'bottom' || want.type === 'bottom') ? 'bottom' : undefined);
-  // البلوكات التي يعتمد اتجاهها على نظر اللاعب: نقف في الجهة المقابلة ونترك mineflayer يوجه النظر لوجه الارتكاز
-  const needStand = want.facing !== undefined && FACING_VEC[want.facing] !== undefined;
-  let stand = null;
-  if (needStand) stand = standSpotFor(b, target, want, invert);
-  let standOk = false;
-  if (stand) {
-    try {
-      if (b.entity.position.distanceTo(new Vec3(stand.x, stand.y, stand.z)) > 0.9) {
-        standOk = await goToSmart(c, my, new goals.GoalNear(stand.x, stand.y, stand.z, 0.7), 9000, { target: target });
-      } else standOk = true;
-    } catch (_) { standOk = false; }
-    if (c.token !== my || !c.bot) return 'fail';
-  }
-  if (!(await gotoNear(c, my, target))) return 'fail';
+  if (b.entity.position.offset(0, 1.62, 0).distanceTo(target.offset(0.5, 0.5, 0.5)) > 4.6) return 'fail';
+  let lastErr = '';
+  try { b.pathfinder.setGoal(null); } catch (_) { /* تجاهل */ }
 
   // ترتيب أوجه الارتكاز حسب النصف المطلوب:
   // - الدرج/الباب الخشبي (trapdoor) بنصف علوي: يجب الوضع ضد الوجه السفلي لبلوك فوقه
@@ -3614,61 +3647,111 @@ async function placeOriented(c, my, target, e) {
   let baseOrder = axisFaces ? axisFaces.concat(FACES) : FACES.slice();
   if (half === 'top') {
     if (/_stairs$|_trapdoor$/.test(e.name)) {
-      // النصف العلوي للدرج/trapdoor يتطلب الوضع تحت بلوك موجود فوق الهدف؛ إن لم يوجد نؤجله
-      baseOrder = [[0, 1, 0]];
+      // النصف العلوي: يكفي الضغط على الجزء العلوي من وجه جانبي (خيار half=top)
+      baseOrder = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]];
     } else {
       baseOrder = baseOrder.filter((f) => f[1] === 0).concat(baseOrder.filter((f) => f[1] !== 0));
     }
   }
-  // بلوك معلق (فانوس hanging) يحتاج ارتكازاً من فوق
-  if (want.hanging === 'true') baseOrder = [[0, 1, 0]];
+  // فانوس معلق: نفضل الارتكاز من فوق، وإلا نضعه بشكل عادي على البلوك أسفله
+  if (want.hanging === 'true') baseOrder = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]];
+  // الـ trapdoor على وجه جانبي يأخذ facing من جهة الوجه المضغوط (وليس النظر)،
+  // فالارتكاز الصحيح يكون في الجهة المعاكسة لاتجاه الفتح المطلوب
+  if (/_trapdoor$/.test(e.name) && FACING_VEC[want.facing]) {
+    const F = FACING_VEC[want.facing];
+    const fOpp = [-F[0], 0, -F[2]];
+    baseOrder = half === 'top' ? [fOpp, [0, 1, 0]] : [[0, -1, 0], fOpp];
+  }
 
   for (let k = 0; k < 3; k++) {
     if (c.token !== my || !c.bot) return 'fail';
     const order = baseOrder;
     let ref = null;
     let face = null;
+    const axIdx = want.axis === 'x' ? 0 : want.axis === 'y' ? 1 : want.axis === 'z' ? 2 : -1;
     for (const f of order) {
+      if (axIdx >= 0 && f[axIdx] === 0) continue;
       const r = b.blockAt(target.offset(f[0], f[1], f[2]));
-      if (r && isSolid(r)) { ref = r; face = new Vec3(-f[0], -f[1], -f[2]); break; }
+      if (r && isRefSupport(r)) { ref = r; face = new Vec3(-f[0], -f[1], -f[2]); break; }
     }
     if (!ref) return 'noref';
     try {
       if (!b.heldItem || b.heldItem.name !== info.item) await b.equip(item, 'hand');
-      if (standOk && needStand) {
-        // النظر لوجه الارتكاز يحدد الاتجاه الصحيح (مجرب: شمال/غرب/جنوب/شرق كلها صحيحة)
-        await b.placeBlock(ref, face, { half: half });
-      } else {
-        // احتياطي: توجيه النظر يدوياً ثم الوضع فوراً
-        const lk = lookFor(want, invert, k % 2 === 1);
-        if (lk) await setLook(b, lk.yaw === null ? b.entity.yaw : lk.yaw, lk.pitch);
-        await b.placeBlock(ref, face, { forceLook: 'ignore', half: half });
-      }
+      const popts = { half: half, swingArm: 'right', forceLook: 'ignore' };
+      // اتجاه النظر يحدد facing للدرج/الأبواب: ننتظر حتى يُرسل النظر فعلاً (force=false)
+      const lk = lookFor(want, invert, k % 2 === 1);
+      if (lk) await b.look(lk.yaw === null ? b.entity.yaw : lk.yaw, lk.pitch, false);
+      await b._placeBlockWithOptions(ref, face, popts);
     } catch (err) {
+      lastErr = (err && err.message) || '';
       await sleep(150);
       continue;
     }
     await sleep(60);
     let got = b.blockAt(target);
     if (got && got.name === e.name) {
-      // trapdoor: المخطط قد يطلبه مفتوحاً؛ نفتحه بالضغط عليه (لا نغلقه أبداً)
-      if (/_trapdoor$/.test(e.name) && want.open === 'true') {
-        try {
+      // trapdoor/بوابة/باب: نضبط حالة الفتح بالضغط عليه عند الحاجة
+      if (want.open !== undefined && /_trapdoor$|_fence_gate$|_door$/.test(e.name)) {
+        for (let t = 0; t < 3; t++) {
           const have = blockProps(got);
-          if (String(have.open) !== 'true') {
-            await b.activateBlock(got);
-            await sleep(200);
-            got = b.blockAt(target) || got;
-          }
-        } catch (_) { /* تجاهل */ }
+          if (String(have.open) === String(want.open)) break;
+          try { await b.activateBlock(got); } catch (_) { /* تجاهل */ }
+          await sleep(250);
+          got = b.blockAt(target) || got;
+          if (!got || got.name !== e.name) break;
+        }
       }
       if (propsMatch(got, want)) return 'ok';
-      if (k < 2) { await digIfSolid(c, my, target); continue; }
+      if (k < 2) { await digIfSolid(c, my, target); await pickupDrop(c, my, target); continue; }
       return 'wrong';
     }
   }
   const got = b.blockAt(target);
-  return got && got.name === e.name ? 'wrong' : 'fail';
+  if (got && got.name === e.name) return 'wrong';
+  e._err = lastErr;
+  return 'fail';
+}
+
+// يصعد البوت فوق عمود مؤقت خارج حدود المخطط إن كان الهدف بعيداً عن متناول يده
+async function ensureElevated(c, my, target, L, baseY) {
+  const b = c.bot;
+  if (!b || !b.entity) return false;
+  const tc = target.offset(0.5, 0.5, 0.5);
+  const eyeDist = () => b.entity.position.offset(0, 1.62, 0).distanceTo(tc);
+  if (eyeDist() <= 4.1) return true;
+  const B = L.bounds;
+  if (!B) return eyeDist() <= 4.6;
+  // أولاً: موقف خارج حدود المخطط على الأرض إن كان الهدف في المتناول منه
+  const os = outsideStandFor(b, target, B, baseY);
+  if (os) {
+    if (b.entity.position.distanceTo(new Vec3(os.x, os.y, os.z)) > 0.7) {
+      await goTo(c, my, new goals.GoalNear(os.x, os.y, os.z, 0.6), 5000, { target: target });
+      if (c.token !== my || !c.bot || !c.bot.entity) return false;
+    }
+    if (eyeDist() <= 4.45) return true;
+  }
+  // ثانياً: عمود مؤقت خارج المخطط للوصول للطبقات العالية
+  const wantFeet = Math.max(baseY, target.y - 2);
+  if (wantFeet <= baseY) return eyeDist() <= 4.6;
+  let best = null;
+  for (let x = B.minX - 1; x <= B.maxX + 1; x++) for (let z = B.minZ - 1; z <= B.maxZ + 1; z++) {
+    if (x >= B.minX && x <= B.maxX && z >= B.minZ && z <= B.maxZ) continue;
+    const hd = Math.hypot(x + 0.5 - tc.x, z + 0.5 - tc.z);
+    if (hd > 3.4) continue;
+    if (!best || hd < best.hd) best = { x: x, z: z, hd: hd };
+  }
+  if (!best) return eyeDist() <= 4.6;
+  const okGo = await goTo(c, my, new goals.GoalNear(best.x + 0.5, baseY, best.z + 0.5, 0.6), 7000, { target: new Vec3(best.x, baseY, best.z) });
+  if (c.token !== my || !c.bot || !c.bot.entity) return false;
+  if (!okGo) return eyeDist() <= 4.6;
+  const curFeet = c.bot.entity.position.floored().y;
+  const need = wantFeet - curFeet;
+  if (need > 0) {
+    logC(c, 'sys', 'أصعد لبناء ' + target.x + ' ' + target.y + ' ' + target.z + ' من عمود مؤقت خارج البناء');
+    await pillarUp(c, my, need);
+    if (c.token !== my || !c.bot) return false;
+  }
+  return eyeDist() <= 4.6;
 }
 
 // البناء: طبقة طبقة، يتوقف عند نقص مادة، ويعيد المحاولة للبلوكات التي لا ارتكاز لها بعد انتهاء الطبقة
@@ -3683,6 +3766,10 @@ async function liteBuild(c, my) {
   let layerY = E[i] ? E[i].y : 0;
   let deferred = [];
   const world = (e) => new Vec3(L.origin.x + e.x, L.origin.y + e.y, L.origin.z + e.z);
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const e of E) { if (e.x < minX) minX = e.x; if (e.x > maxX) maxX = e.x; if (e.z < minZ) minZ = e.z; if (e.z > maxZ) maxZ = e.z; }
+  L.bounds = { minX: L.origin.x + minX, maxX: L.origin.x + maxX, minZ: L.origin.z + minZ, maxZ: L.origin.z + maxZ };
+  const baseY = b.entity.position.floored().y;
   const spend = (info) => { if (info && L.mats[info.item] !== undefined) L.mats[info.item] = Math.max(0, L.mats[info.item] - info.count); };
 
   const step = async (e, retry) => {
@@ -3711,14 +3798,21 @@ async function liteBuild(c, my) {
       L.paused = false;
       logC(c, 'sys', 'تم توفير المواد، أكمل البناء');
     }
-    const fy = b.entity.position.floored().y;
-    const dirsCheck = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, 1, 0]];
-    const hasRef = dirsCheck.some((f) => { const r = b.blockAt(target.offset(f[0], f[1], f[2])); return r && isSolid(r); });
-    if (target.y - fy >= 3 && !hasRef) {
-      logC(c, 'sys', 'أصعد لمستوى ' + target.y + ' ببلوكات من الحقيبة');
-      await pillarUp(c, my, Math.min(target.y - fy - 1, 40));
-      if (c.token !== my) return 'stop';
+    // للبلوكات غير الموجهة: إذا كان البوت داخل حدود المخطط نعيده لموقف خارجي قبل الوضع
+    if (e.props === null || e.props.facing === undefined) {
+      const fp = b.entity.position.floored();
+      const inside = fp.x >= L.bounds.minX && fp.x <= L.bounds.maxX && fp.z >= L.bounds.minZ && fp.z <= L.bounds.maxZ;
+      if (inside) {
+        const os = outsideStandFor(b, target, L.bounds, baseY);
+        if (os && b.entity.position.distanceTo(new Vec3(os.x, os.y, os.z)) > 0.8) {
+          await goTo(c, my, new goals.GoalNear(os.x, os.y, os.z, 0.7), 5000, { target: target });
+          if (c.token !== my || !c.bot) return 'stop';
+        }
+      }
     }
+    const reach = await ensureElevated(c, my, target, L, baseY);
+    if (c.token !== my || !c.bot) return 'stop';
+    if (!reach) return 'noref';
     const res = await placeOriented(c, my, target, e);
     if (res === 'ok') {
       L.done++; spend(info);
@@ -3734,7 +3828,7 @@ async function liteBuild(c, my) {
     }
     if (res === 'noref') return 'noref';
     L.skipped++;
-    logC(c, 'err', 'فشل بناء ' + e.name + ' عند ' + target.x + ' ' + target.y + ' ' + target.z);
+    logC(c, 'err', 'فشل بناء ' + e.name + ' عند ' + target.x + ' ' + target.y + ' ' + target.z + (e._err ? ' — ' + String(e._err).slice(0, 90) : ''));
     return 'done';
   };
 
@@ -3775,6 +3869,31 @@ async function liteBuild(c, my) {
         await flush(pass < 2);
         if (pass >= 1) emitLite(c);
       }
+      // إصلاح حالات الفتح/الإغلاق (trapdoor/بوابة/باب) التي قد تتأثر أثناء البناء
+      if (c.token === my && c.bot) {
+        for (let pass = 0; pass < 2; pass++) {
+          if (c.token !== my || !c.bot || !c.bot.entity) break;
+          let bad = 0;
+          for (const e of E) {
+            if (c.token !== my || !c.bot || !c.bot.entity) break;
+            if (!e.props || e.props.open === undefined || !/_trapdoor$|_fence_gate$|_door$/.test(e.name)) continue;
+            const target = world(e);
+            const bl = b.blockAt(target);
+            if (!bl || bl.name !== e.name) continue;
+            if (String(blockProps(bl).open) === String(e.props.open)) continue;
+            bad++;
+            try {
+              if (b.entity.position.distanceTo(target) > 4) await goTo(c, my, new goals.GoalNear(target.x, target.y, target.z, 3), 5000, { target: target });
+              const cur = b.blockAt(target);
+              if (cur && cur.name === e.name && String(blockProps(cur).open) !== String(e.props.open)) {
+                await b.activateBlock(cur);
+                await sleep(220);
+              }
+            } catch (_) { /* تجاهل */ }
+          }
+          if (!bad) break;
+        }
+      }
     }
   } finally {
     L.building = false;
@@ -3786,6 +3905,7 @@ async function liteBuild(c, my) {
         try {
           await goTo(c, my, new goals.GoalNear(p.x, p.y, p.z, 3), 15000);
           await digIfSolid(c, my, p);
+          await pickupDrop(c, my, p);
         } catch (_) { /* تجاهل */ }
       }
       c.scaffold = [];
