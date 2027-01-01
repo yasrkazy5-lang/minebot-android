@@ -10,8 +10,8 @@ android {
         applicationId = "com.minebot.fleet"
         minSdk = 24
         targetSdk = 34
-        versionCode = 412
-        versionName = "4.1.2"
+        versionCode = 413
+        versionName = "4.1.3"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

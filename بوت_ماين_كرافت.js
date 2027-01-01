@@ -3511,10 +3511,11 @@ function emitLite(c) { io.emit('lite', liteInfo(c)); }
 
 const FACES = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]];
 // yaw فانيلا: الجنوب 0، الغرب π/2، الشمال π، الشرق -π/2
-const FACING_YAW = { south: 0, west: Math.PI / 2, north: Math.PI, east: -Math.PI / 2 };
+// mineflayer: 0 = شمال، π/2 = غرب، π = جنوب، -π/2 = شرق (180 - yaw = yaw فانيلا)
+const FACING_YAW = { south: Math.PI, west: Math.PI / 2, north: 0, east: -Math.PI / 2 };
 const AXIS_FACES = { x: [[1, 0, 0], [-1, 0, 0]], y: [[0, 1, 0], [0, -1, 0]], z: [[0, 0, 1], [0, 0, -1]] };
 // بلوكات اتجاهها عكس اتجاه نظر اللاعب عند وضعها
-const INVERT_FACING = /^(observer|piston|sticky_piston|dispenser|dropper|chest|trapped_chest|ender_chest|furnace|blast_furnace|smoker|repeater|comparator|loom|stonecutter|grindstone|.*glazed_terracotta)$/;
+const INVERT_FACING = /^(observer|piston|sticky_piston|dispenser|dropper|chest|trapped_chest|ender_chest|furnace|blast_furnace|smoker|repeater|comparator|loom|stonecutter|grindstone|.*glazed_terracotta|.*_trapdoor)$/;
 const OPP_DIR = { north: 'south', south: 'north', east: 'west', west: 'east', up: 'down', down: 'up' };
 
 function blockProps(bl) {
@@ -3533,6 +3534,12 @@ function propsMatch(bl, want) {
     if (String(have[k]) !== String(want[k])) return false;
   }
   return true;
+}
+
+// توجيه نظر البوت فوراً (بدون انتظار): bot.look مع force=true تضبط آخر زاوية مُرسلة
+// لدى محرك الفيزياء، ثم نضع البلوك في نفس اللحظة قبل أن يتغير النظر.
+async function setLook(b, yaw, pitch) {
+  try { await b.look(yaw, pitch, true); } catch (_) { /* تجاهل */ }
 }
 
 function lookFor(want, invert, flip) {
@@ -3555,6 +3562,27 @@ async function gotoNear(c, my, target) {
 }
 
 // يرجع: ok | wrong (اتجاه غير مطابق) | noref (لا يوجد بلوك مجاور للارتكاز) | nomat | skip | fail
+// اتجاهات البلوك (الأفقية)
+const FACING_VEC = { north: [0, 0, -1], south: [0, 0, 1], east: [1, 0, 0], west: [-1, 0, 0] };
+
+// يختار مكان وقوف مناسباً للبوت بحيث يكون اتجاه نظره نحو الوجه المطلوب
+// (اتجاه النظر = facing للبلوك، أو عكسه للبلوكات المعكوسة مثل المراقب والمكبس)
+function standSpotFor(b, target, want, invert) {
+  const f = want && FACING_VEC[want.facing];
+  if (!f) return null;
+  const lx = invert ? -f[0] : f[0], lz = invert ? -f[2] : f[2];
+  for (const dist of [2.2, 1.7, 2.8]) {
+    const sx = Math.floor(target.x + 0.5 - lx * dist), sz = Math.floor(target.z + 0.5 - lz * dist);
+    const feet = b.blockAt(new Vec3(sx, target.y, sz));
+    const head = b.blockAt(new Vec3(sx, target.y + 1, sz));
+    const below = b.blockAt(new Vec3(sx, target.y - 1, sz));
+    if (feet && !isSolid(feet) && head && !isSolid(head) && below && isSolid(below)) {
+      return { x: sx + 0.5, y: target.y, z: sz + 0.5 };
+    }
+  }
+  return null;
+}
+
 async function placeOriented(c, my, target, e) {
   const b = c.bot;
   const info = itemFor(e);
@@ -3565,11 +3593,39 @@ async function placeOriented(c, my, target, e) {
   const invert = INVERT_FACING.test(e.name);
   const axisFaces = want.axis !== undefined && AXIS_FACES[want.axis] ? AXIS_FACES[want.axis] : null;
   const half = (want.half === 'top' || want.type === 'top') ? 'top' : ((want.half === 'bottom' || want.type === 'bottom') ? 'bottom' : undefined);
+  // البلوكات التي يعتمد اتجاهها على نظر اللاعب: نقف في الجهة المقابلة ونترك mineflayer يوجه النظر لوجه الارتكاز
+  const needStand = want.facing !== undefined && FACING_VEC[want.facing] !== undefined;
+  let stand = null;
+  if (needStand) stand = standSpotFor(b, target, want, invert);
+  let standOk = false;
+  if (stand) {
+    try {
+      if (b.entity.position.distanceTo(new Vec3(stand.x, stand.y, stand.z)) > 0.9) {
+        standOk = await goToSmart(c, my, new goals.GoalNear(stand.x, stand.y, stand.z, 0.7), 9000, { target: target });
+      } else standOk = true;
+    } catch (_) { standOk = false; }
+    if (c.token !== my || !c.bot) return 'fail';
+  }
   if (!(await gotoNear(c, my, target))) return 'fail';
+
+  // ترتيب أوجه الارتكاز حسب النصف المطلوب:
+  // - الدرج/الباب الخشبي (trapdoor) بنصف علوي: يجب الوضع ضد الوجه السفلي لبلوك فوقه
+  // - البلاطة (slab) بنصف علوي: نضرب وجهاً جانبياً مع رفع مؤشر الارتكاز للأعلى
+  let baseOrder = axisFaces ? axisFaces.concat(FACES) : FACES.slice();
+  if (half === 'top') {
+    if (/_stairs$|_trapdoor$/.test(e.name)) {
+      // النصف العلوي للدرج/trapdoor يتطلب الوضع تحت بلوك موجود فوق الهدف؛ إن لم يوجد نؤجله
+      baseOrder = [[0, 1, 0]];
+    } else {
+      baseOrder = baseOrder.filter((f) => f[1] === 0).concat(baseOrder.filter((f) => f[1] !== 0));
+    }
+  }
+  // بلوك معلق (فانوس hanging) يحتاج ارتكازاً من فوق
+  if (want.hanging === 'true') baseOrder = [[0, 1, 0]];
 
   for (let k = 0; k < 3; k++) {
     if (c.token !== my || !c.bot) return 'fail';
-    const order = axisFaces ? axisFaces.concat(FACES) : FACES;
+    const order = baseOrder;
     let ref = null;
     let face = null;
     for (const f of order) {
@@ -3579,17 +3635,33 @@ async function placeOriented(c, my, target, e) {
     if (!ref) return 'noref';
     try {
       if (!b.heldItem || b.heldItem.name !== info.item) await b.equip(item, 'hand');
-      // المحاولة الثانية بالاتجاه المعاكس (بعض البلوكات تأخذ اتجاه المقابل)
-      const lk = lookFor(want, invert, k % 2 === 1);
-      if (lk) await b.look(lk.yaw === null ? b.entity.yaw : lk.yaw, lk.pitch, true);
-      await b.placeBlock(ref, face, { forceLook: 'ignore', half: half });
+      if (standOk && needStand) {
+        // النظر لوجه الارتكاز يحدد الاتجاه الصحيح (مجرب: شمال/غرب/جنوب/شرق كلها صحيحة)
+        await b.placeBlock(ref, face, { half: half });
+      } else {
+        // احتياطي: توجيه النظر يدوياً ثم الوضع فوراً
+        const lk = lookFor(want, invert, k % 2 === 1);
+        if (lk) await setLook(b, lk.yaw === null ? b.entity.yaw : lk.yaw, lk.pitch);
+        await b.placeBlock(ref, face, { forceLook: 'ignore', half: half });
+      }
     } catch (err) {
       await sleep(150);
       continue;
     }
-    await sleep(50);
-    const got = b.blockAt(target);
+    await sleep(60);
+    let got = b.blockAt(target);
     if (got && got.name === e.name) {
+      // trapdoor: المخطط قد يطلبه مفتوحاً؛ نفتحه بالضغط عليه (لا نغلقه أبداً)
+      if (/_trapdoor$/.test(e.name) && want.open === 'true') {
+        try {
+          const have = blockProps(got);
+          if (String(have.open) !== 'true') {
+            await b.activateBlock(got);
+            await sleep(200);
+            got = b.blockAt(target) || got;
+          }
+        } catch (_) { /* تجاهل */ }
+      }
       if (propsMatch(got, want)) return 'ok';
       if (k < 2) { await digIfSolid(c, my, target); continue; }
       return 'wrong';
@@ -3660,18 +3732,26 @@ async function liteBuild(c, my) {
       logC(c, 'err', 'اتجاه غير مطابق للمخطط: ' + e.name + ' عند ' + target.x + ' ' + target.y + ' ' + target.z);
       return 'done';
     }
-    if (res === 'noref' && !retry) return 'noref';
+    if (res === 'noref') return 'noref';
     L.skipped++;
-    logC(c, 'err', (res === 'noref' ? 'لا يوجد ارتكاز لـ ' : 'فشل بناء ') + e.name + ' عند ' + target.x + ' ' + target.y + ' ' + target.z);
+    logC(c, 'err', 'فشل بناء ' + e.name + ' عند ' + target.x + ' ' + target.y + ' ' + target.z);
     return 'done';
   };
 
-  const flush = async () => {
+  // يعيد محاولة البلوكات المؤجلة (بلا ارتكاز بعد)؛ إن بقي منها شيء يبقى للمرور التالي
+  const flush = async (keep) => {
     const list = deferred;
     deferred = [];
     for (const e of list) {
       if (c.token !== my || !c.bot) return;
-      if ((await step(e, true)) === 'stop') return;
+      const r = await step(e, true);
+      if (r === 'stop') return;
+      if (r === 'noref') {
+        if (keep) { deferred.push(e); continue; }
+        const target = world(e);
+        L.skipped++;
+        logC(c, 'err', 'لا يوجد ارتكاز لـ ' + e.name + ' عند ' + target.x + ' ' + target.y + ' ' + target.z);
+      }
     }
   };
 
@@ -3681,14 +3761,21 @@ async function liteBuild(c, my) {
       const e = E[i];
       L.cursor = i;
       L.layer = e.y + 1;
-      if (e.y !== layerY) { await flush(); layerY = e.y; }
+      if (e.y !== layerY) { await flush(true); layerY = e.y; }
       if (!(await calm(c, my))) break;
       const r = await step(e, false);
       if (r === 'noref') deferred.push(e);
       if (r === 'stop') break;
       if (i % 8 === 0) emitLite(c);
     }
-    if (c.token === my && c.bot && i >= E.length) await flush();
+    if (c.token === my && c.bot && i >= E.length) {
+      // مرور أخير على المؤجلة (الفانوس المعلق والأسوار تعتمد على بلوكات في طبقات أعلى)
+      for (let pass = 0; pass < 3 && deferred.length; pass++) {
+        if (c.token !== my || !c.bot) break;
+        await flush(pass < 2);
+        if (pass >= 1) emitLite(c);
+      }
+    }
   } finally {
     L.building = false;
     L.paused = false;
